@@ -525,6 +525,14 @@ export function extrairImagens(bytes, { paginas: so = null, destino, prefixo = '
           fs.writeFileSync(`${base}.jpg`, cru); arquivos.push({ arquivo: `${base}.jpg`, largura, altura, formato: 'JPEG' });
           return;
         }
+        if (filtros.length === 2 && (filtros[0] === 'FlateDecode' || filtros[0] === 'Fl') && (filtros[1] === 'DCTDecode' || filtros[1] === 'DCT') && cru) {
+          // JPEG comprimido uma segunda vez com Flate (comum em PDFs de digitalização): descomprime e grava o JPEG como está.
+          let jpg = null; const teto = { maxOutputLength: 256 * 1024 * 1024 };
+          for (const abrir of [() => zlib.inflateSync(cru, teto), () => zlib.inflateSync(cru, { ...teto, finishFlush: zlib.constants.Z_SYNC_FLUSH }), () => zlib.inflateRawSync(cru, teto)]) { try { jpg = abrir(); break; } catch { /* tenta o próximo modo */ } }
+          if (jpg && jpg.length > 4 && jpg[0] === 0xff && jpg[1] === 0xd8) { fs.writeFileSync(`${base}.jpg`, jpg); arquivos.push({ arquivo: `${base}.jpg`, largura, altura, formato: 'JPEG' }); }
+          else avisos.push(`página ${numero}: imagem ${largura}×${altura} em ${filtros.join('+')} não pôde ser descomprimida; abra o PDF para ver esta página.`);
+          return;
+        }
         if (filtros.includes('JPXDecode') || filtros.includes('JBIG2Decode') || filtros.includes('CCITTFaxDecode')) {
           avisos.push(`página ${numero}: imagem ${largura}×${altura} em ${filtros.join('+')} — formato não convertido; abra o PDF para ver esta página.`);
           return;

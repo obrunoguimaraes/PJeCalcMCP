@@ -848,6 +848,22 @@ try {
   const jpg = pg2 && pg2.arquivos.find((a) => a.formato === 'JPEG'); const png = pg2 && pg2.arquivos.find((a) => a.formato === 'PNG');
   verificar(jpg && png && jpg.principal && fs.readFileSync(jpg.arquivo).equals(jpegFalso) && fs.readFileSync(png.arquivo).subarray(1, 4).toString('latin1') === 'PNG' && imgsT.semImagem.includes(1), 'documento_imagens: JPEG da página gravado como está (principal), imagem comprimida convertida em PNG, página só de texto sem imagem');
   fs.rmSync(dirImg, { recursive: true, force: true });
+  // Flate+DCT (JPEG comprimido duas vezes): a imagem é gravada como JPEG; se a descompressão falhar, vira aviso e a página fica sem imagem
+  const pdfFd = montarPdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 6 0 R >>',
+    { dict: '/Type /XObject /Subtype /Image /Width 300 /Height 400 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter [/FlateDecode /DCTDecode]', stream: zlibT.deflateSync(jpegFalso) },
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /XObject << /Im1 7 0 R >> >> /Contents 6 0 R >>',
+    { dict: '', stream: Buffer.from('q 600 0 0 800 0 0 cm /Im1 Do Q', 'latin1') },
+    { dict: '/Type /XObject /Subtype /Image /Width 300 /Height 400 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter [/FlateDecode /DCTDecode]', stream: Buffer.from('isto não é zlib', 'latin1') },
+  ]);
+  const dirFd = fs.mkdtempSync(path.join(osT.tmpdir(), 'pjecalc-mcp-fd-'));
+  const imgsFd = extrairImagens(pdfFd, { destino: dirFd });
+  const fd1 = imgsFd.paginas.find((p) => p.pagina === 1).arquivos[0];
+  verificar(fd1 && fd1.formato === 'JPEG' && fs.readFileSync(fd1.arquivo).equals(jpegFalso) && imgsFd.paginas.find((p) => p.pagina === 2).arquivos.length === 0 && imgsFd.semImagem.includes(2) && imgsFd.avisos.some((a) => /página 2.*não pôde ser descomprimida/.test(a)),
+    'documento_imagens: imagem Flate+DCT é gravada como JPEG; se não descomprime, vira aviso com a página sem imagem');
+  fs.rmSync(dirFd, { recursive: true, force: true });
 
   console.log('17) leituras alternativas das premissas');
   const comLeitura = (mudar) => { const sp = ex('calculo-auditavel.json'); sp.contrato.premissas.push({ id: 'PR90', texto: 'divisor 220', status: 'CONTROVERTIDA', fundamento: 'o título não fixa o divisor', alternativas: [{ texto: 'divisor 220', efeito: 'valor-hora menor' }, { texto: 'divisor 200', efeito: 'valor-hora 10% maior', favoravel: true }] }); sp.contrato.parcelas.find((x) => x.id === 'P6').premissas = ['PR90']; mudar(sp); return sp; };
